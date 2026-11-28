@@ -8,7 +8,7 @@
 :root { --ink:#1A2E26; --mut:#6F8179; --brand:#1E4D3B; --amber:#C98A1E; --line:#DEE8E2; }
 * { box-sizing: border-box; }
 body { font-family: "Microsoft YaHei", sans-serif; color: var(--ink); margin: 0; background: #F4F7F5; }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 16px; height: 100vh; display: flex; flex-direction: column; }
 h1 { font-size: 20px; margin: 0 0 6px; color: var(--brand); }
 .msg { font-size: 13px; color: var(--mut); min-height: 18px; margin-top: 4px; }
 .selectbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
@@ -16,15 +16,23 @@ h1 { font-size: 20px; margin: 0 0 6px; color: var(--brand); }
 select { font-size: 14px; padding: 6px 8px; border-radius: 6px; max-width: 100%; }
 .gobtn { font-size: 15px; padding: 8px 20px; border: 1px solid var(--brand); background: var(--brand); color: #fff; border-radius: 6px; cursor: pointer; }
 .gobtn:hover { background: #2E6B52; }
-.row { display: flex; gap: 16px; align-items: flex-start; margin-top: 16px; }
-.col-l { flex: 1.6; min-width: 0; }
-.col-r { flex: 1; min-width: 300px; }
-audio { width: 100%; margin: 8px 0; }
-.capbox { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-height: 120px; margin-top: 12px; }
-.cap-lag { font-size: 11px; color: var(--amber); margin-bottom: 6px; }
-.capprev { color: #A9B8B0; font-size: 13px; margin-bottom: 6px; min-height: 18px; }
-.capen { font-size: 18px; line-height: 1.45; font-family: Cambria, Georgia, serif; min-height: 26px; }
-.capcn { font-size: 16px; line-height: 1.5; margin-top: 6px; color: #234; min-height: 24px; }
+.row { display: flex; gap: 16px; align-items: stretch; margin-top: 16px; flex: 1; min-height: 0; }
+.col-l { flex: 1.6; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.col-r { flex: 1; min-width: 300px; overflow-y: auto; max-height: 100%; }
+audio { width: 100%; margin: 8px 0; flex: none; }
+/* 字幕区：占满左栏剩余高度，内部滚动 */
+.capbox { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin-top: 12px; flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth; }
+.capline { padding: 7px 10px; border-radius: 6px; border-left: 3px solid transparent; }
+.capline + .capline { margin-top: 2px; }
+.capline .en { font-size: 17px; line-height: 1.45; font-family: Cambria, Georgia, serif; }
+.capline .cn { font-size: 15px; line-height: 1.5; margin-top: 3px; color: #234; }
+/* 当前句高亮；越往前的句子越淡 */
+.capline.now { background: #EEF5F0; border-left-color: var(--brand); }
+.capline.now .en { font-size: 19px; font-weight: bold; color: var(--brand); }
+.capline.now .cn { font-size: 16px; font-weight: bold; }
+.capline.age1 { opacity: .82; } .capline.age2 { opacity: .66; } .capline.age3 { opacity: .52; }
+.capline.age4 { opacity: .4; } .capline.old { opacity: .3; }
+.capbox .kempty { color: var(--mut); font-size: 13px; padding: 6px 2px; }
 .kbcard, .explcard { border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; font-size: 14px; line-height: 1.65; }
 .kbcard { background: #EEF5F0; border: 1px solid #B8D0C0; }
 .explcard { background: #FFF9EE; border: 1px solid #E8D9B8; display: none; }
@@ -41,7 +49,7 @@ audio { width: 100%; margin: 8px 0; }
 .bitem:hover { background: #EBF3EF; }
 .bitem .bt { font-weight: bold; color: var(--brand); }
 .bitem .bd { color: var(--mut); font-size: 12px; margin-top: 2px; }
-@media (max-width: 820px) { .row { flex-direction: column; } .col-r { min-width: 0; width: 100%; } }
+@media (max-width: 820px) { .wrap { height: auto; } .row { flex-direction: column; } .col-r { min-width: 0; width: 100%; max-height: none; } .capbox { min-height: 260px; max-height: 60vh; } }
 </style>
 </head>
 <body>
@@ -56,11 +64,8 @@ audio { width: 100%; margin: 8px 0; }
   <div class="row">
     <div class="col-l">
       <audio id="au" controls preload="auto"></audio>
-      <div class="capbox">
-        <div class="cap-lag" id="captime"></div>
-        <div class="capprev" id="capprev"></div>
-        <div class="capen" id="capen"></div>
-        <div class="capcn" id="capcn"></div>
+      <div class="capbox" id="capbox">
+        <div class="kempty" id="caphint">开始播放后，这里显示最近说过的句子（当前句高亮，自动滚动）。</div>
       </div>
     </div>
     <div class="col-r">
@@ -78,7 +83,7 @@ audio { width: 100%; margin: 8px 0; }
 <script>
 const $ = id => document.getElementById(id);
 const LAG = 5.0;
-let curTalk = null, segs = [], curBlocks = [], shownExpl = -1, kbKey = null;
+let curTalk = null, segs = [], curBlocks = [], shownExpl = -1, kbKey = null, curIdx = -1;
 const sel = $("talksel"), au = $("au");
 const KB = window.KB_DEFINITIONS || {};
 
@@ -131,35 +136,76 @@ function startTalk() {
   curBlocks = curTalk.blocks;
   segs = [];
   curBlocks.forEach(b => b.segments.forEach(s => segs.push(s)));
-  shownExpl = -1; kbKey = null;
+  shownExpl = -1; kbKey = null; curIdx = -1;
   au.src = curTalk.audio;
   au.currentTime = 0;              // 每次都从头播放
   $("msg").textContent = "已载入「" + (curTalk.meta.lect || curTalk.meta.series) + "」";
   $("explcard").style.display = "none";
   renderKB(null);
+  $("capbox").innerHTML = '<div class="kempty">开始播放后，这里显示最近说过的句子（当前句高亮，自动滚动）。</div>';
   au.play().catch(() => {});
 }
 sel.onchange = () => startTalk();
 $("start").onclick = () => startTalk();
 au.addEventListener("timeupdate", updateCaps);
 
+// 最多渲染多少句；实际能看到几句由字幕框高度决定（框越高看到越多）
+const SHOW_MAX = 40;
+
+// 字幕时间 t 对应的句子索引；还没到第一句时返回 -1
+function indexOf(t) {
+  let idx = -1;
+  for (let i = 0; i < segs.length; i++) {
+    if (t >= segs[i].start) idx = i; else break;
+  }
+  return idx;
+}
+
+function fmtTime(sec) {
+  const m = Math.floor(sec / 60), s = Math.floor(sec) % 60;
+  return (m >= 60 ? Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+}
+
+// 重绘字幕列表：最近若干句，当前句高亮，越往前越淡，然后滚到当前句
+function renderCaptions(idx) {
+  const box = $("capbox");
+  if (idx < 0) {
+    box.innerHTML = '<div class="kempty">等待讲者开口…</div>';
+    return;
+  }
+  const from = Math.max(0, idx - SHOW_MAX + 1);
+  let html = "";
+  for (let i = from; i <= idx; i++) {
+    const age = idx - i;
+    const cls = age === 0 ? "now" : "age" + Math.min(age, 5);
+    html += '<div class="capline ' + cls + '" data-idx="' + i + '">'
+         + '<div class="tm">' + fmtTime(segs[i].start) + '</div>'
+         + '<div class="en"></div><div class="cn"></div></div>';
+  }
+  box.innerHTML = html;
+  // 用 textContent 写字幕，避免字幕里的 < > & 等字符被当成 HTML
+  box.querySelectorAll(".capline").forEach(line => {
+    const s = segs[+line.dataset.idx];
+    line.querySelector(".en").textContent = s.en;
+    line.querySelector(".cn").textContent = s.cn;
+  });
+  const nowLine = box.querySelector(".capline.now");
+  if (nowLine) nowLine.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
 function updateCaps() {
   if (!curTalk) return;
   const t = au.currentTime - LAG;
-  let seg = null, idx = -1;
-  for (let i = 0; i < segs.length; i++) {
-    if (t >= segs[i].start) { seg = segs[i]; idx = i; } else break;
+  const idx = indexOf(t);
+  if (idx !== curIdx) {          // 只在换句时重绘，避免每次 timeupdate 都重建列表
+    curIdx = idx;
+    renderCaptions(idx);
   }
-  if (!seg) {
-    $("capen").textContent = ""; $("capcn").textContent = ""; $("capprev").textContent = "";
+  if (idx < 0) {
     if (kbKey !== null) { kbKey = null; renderKB(null); }
     return;
   }
-  const p = idx > 0 ? segs[idx - 1] : null;
-  $("capprev").textContent = p ? p.en : "";
-  $("capen").textContent = seg.en;
-  $("capcn").textContent = seg.cn;
-  const k = matchKB(seg.en);
+  const k = matchKB(segs[idx].en);
   if (k !== kbKey) { kbKey = k; renderKB(k); }
   curBlocks.forEach((b, bi) => {
     if (t >= b.explain_at && shownExpl < bi) {
