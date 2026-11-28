@@ -65,7 +65,7 @@ audio { width: 100%; margin: 8px 0; flex: none; }
     <div class="col-l">
       <audio id="au" controls preload="auto"></audio>
       <div class="capbox" id="capbox">
-        <div class="kempty" id="caphint">开始播放后，这里显示最近说过的句子（当前句高亮，自动滚动）。</div>
+        <div class="kempty" id="caphint">开始播放后，这里显示最近说过的句子（最新在顶部，当前句高亮）。</div>
       </div>
     </div>
     <div class="col-r">
@@ -142,7 +142,7 @@ function startTalk() {
   $("msg").textContent = "已载入「" + (curTalk.meta.lect || curTalk.meta.series) + "」";
   $("explcard").style.display = "none";
   renderKB(null);
-  $("capbox").innerHTML = '<div class="kempty">开始播放后，这里显示最近说过的句子（当前句高亮，自动滚动）。</div>';
+  $("capbox").innerHTML = '<div class="kempty">开始播放后，这里显示最近说过的句子（最新在顶部，当前句高亮）。</div>';
   au.play().catch(() => {});
 }
 sel.onchange = () => startTalk();
@@ -166,7 +166,7 @@ function fmtTime(sec) {
   return (m >= 60 ? Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
 }
 
-// 重绘字幕列表：最近若干句，当前句高亮，越往前越淡，然后滚到当前句
+// 重绘字幕列表：倒序，最新句在最上面，越往下越旧；当前句高亮
 function renderCaptions(idx) {
   const box = $("capbox");
   if (idx < 0) {
@@ -175,7 +175,7 @@ function renderCaptions(idx) {
   }
   const from = Math.max(0, idx - SHOW_MAX + 1);
   let html = "";
-  for (let i = from; i <= idx; i++) {
+  for (let i = idx; i >= from; i--) {
     const age = idx - i;
     const cls = age === 0 ? "now" : "age" + Math.min(age, 5);
     html += '<div class="capline ' + cls + '" data-idx="' + i + '">'
@@ -189,8 +189,7 @@ function renderCaptions(idx) {
     line.querySelector(".en").textContent = s.en;
     line.querySelector(".cn").textContent = s.cn;
   });
-  const nowLine = box.querySelector(".capline.now");
-  if (nowLine) nowLine.scrollIntoView({ block: "center", behavior: "smooth" });
+  box.scrollTop = 0;   // 当前句就是列表第一项，回到顶部即对准
 }
 
 function updateCaps() {
