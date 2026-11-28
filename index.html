@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>译席 · 实时翻译与理解</title>
+<style>
+  :root { --ink:#1A2E26; --mut:#6F8179; --brand:#1E4D3B; --amber:#C98A1E; --line:#DEE8E2; }
+  body { font-family: "Microsoft YaHei", sans-serif; color: var(--ink); margin: 0; background: #F4F7F5; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: var(--brand); }
+  .sub { color: var(--mut); font-size: 13px; margin-bottom: 16px; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .bar label { font-size: 14px; color: var(--mut); }
+  select { font-size: 14px; padding: 6px 8px; }
+  button { font-size: 15px; padding: 8px 18px; border: 1px solid var(--brand); background: var(--brand); color: #fff; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  .matchrow { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .matchrow input { flex: 1; font-size: 13.5px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  .matchrow button { font-size: 13.5px; padding: 7px 14px; }
+  .matchmsg { font-size: 13px; color: var(--mut); min-height: 18px; margin-bottom: 10px; }
+  .cap-box { background: #fff; border: 1px solid var(--line); border-radius: 10px; min-height: 150px; padding: 16px 20px; margin-top: 12px; }
+  .cap-prev { color: #A9B8B0; font-size: 14px; margin-bottom: 8px; min-height: 20px; }
+  .cap-en { font-size: 19px; line-height: 1.45; font-family: Cambria, Georgia, serif; min-height: 28px; }
+  .cap-cn { font-size: 17px; line-height: 1.5; margin-top: 8px; color: #234; min-height: 26px; }
+  .expl { background: #FFF9EE; border: 1px solid #E8D9B8; border-radius: 10px; padding: 14px 18px; margin-top: 12px; font-size: 15px; line-height: 1.6; display: none; }
+  .expl h3 { margin: 0 0 6px; font-size: 14px; color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>译席 · 实时翻译与理解</h1>
+  <div class="matchrow">
+    <input id="linkbox" placeholder="粘贴该系列讲座链接（B 站分享的『标题+链接』整段亦可），自动匹配素材">
+    <button id="match">匹配素材</button>
+  </div>
+  <div id="matchmsg">可用素材将随预处理自动注册；当前已内置：Stable Homotopy Theory 系列。</div>
+  <div class="bar">
+    <label>材料</label>
+    <select id="talk"></select>
+    <button id="go">● 开始实时翻译</button>
+  </div>
+  <audio id="au" preload="auto"></audio>
+  <div class="cap-box">
+    <div id="prev" class="cap-prev"></div>
+    <div id="en" class="cap-en"></div>
+    <div id="cn" class="cap-cn"></div>
+  </div>
+  <div id="expl" class="expl"><h3>译席解说（实时）</h3><div id="explbody"></div></div>
+</div>
+<script src="demo_data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const au = $("au");
+const LAG = 5.0;  // 字幕滞后语音的秒数（真实字幕员节奏）
+let segs = [], blocks = [], shownExpl = -1, cur = null;
+
+const talkSel = $("talk");
+DEMO.talks.forEach((t, i) => {
+  const o = document.createElement("option");
+  o.value = i;
+  o.textContent = (t.meta.lect || t.meta.series) + "（" + (t.meta.title || "").slice(0, 42) + "）";
+  talkSel.appendChild(o);
+});
+
+function loadTalk(i) {
+  cur = DEMO.talks[i];
+  segs = [];
+  cur.blocks.forEach(b => b.segments.forEach(s => segs.push(s)));
+  blocks = cur.blocks;
+  shownExpl = -1;
+  au.src = cur.audio;
+  au.load();
+  $("prev").textContent = ""; $("en").textContent = ""; $("cn").textContent = "";
+  $("expl").style.display = "none";
+}
+
+function tick() {
+  if (!cur) return;
+  const t = au.currentTime - LAG;
+  let seg = null, idx = -1;
+  for (let i = 0; i < segs.length; i++) {
+    if (t >= segs[i].start) { seg = segs[i]; idx = i; } else break;
+  }
+  if (!seg) return;
+  const prev = idx > 0 ? segs[idx - 1] : null;
+  $("prev").textContent = prev ? prev.en : "";
+  $("en").textContent = seg.en;
+  $("cn").textContent = seg.cn;
+  blocks.forEach((b, bi) => {
+    if (t >= b.explain_at + LAG && shownExpl < bi) {
+      shownExpl = bi;
+      $("explbody").textContent = b.explanation;
+      $("expl").style.display = "block";
+    }
+  });
+}
+au.ontimeupdate = tick;
+
+function matchLink(text) {
+  const m = (text || "").match(/BV[0-9A-Za-z]{8,10}/);
+  if (!m) { $("matchmsg").textContent = "未识别到 BV 链接，请检查粘贴内容。"; return; }
+  const bv = m[0];
+  const i = DEMO.talks.findIndex(t => (t.meta.url || "").includes(bv));
+  if (i < 0) {
+    $("matchmsg").textContent = "该链接尚未预处理（预处理后即可播放）。当前可用素材：" +
+      DEMO.talks.map(t => t.meta.lect).join("、");
+    return;
+  }
+  talkSel.value = String(i);
+  loadTalk(i);
+  $("matchmsg").textContent = "已匹配：" + cur.meta.lect + "「" + (cur.meta.title || "") + "」";
+}
+$("match").onclick = () => matchLink($("linkbox").value);
+$("linkbox").addEventListener("keydown", e => { if (e.key === "Enter") matchLink($("linkbox").value); });
+talkSel.onchange = () => { loadTalk(+talkSel.value); };
+
+$("go").onclick = () => {
+  $("go").disabled = true;
+  au.play().catch(() => {});
+};
+</script>
+</body>
+</html>
